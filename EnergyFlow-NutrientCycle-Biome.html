@@ -1,0 +1,718 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>Virtual Ecosystem Lab — Energy Flow & Nutrient Cycles (Chart Sim)</title>
+<link rel="preconnect" href="https://cdn.jsdelivr.net"/>
+<style>
+  body { font-family: Arial, Helvetica, sans-serif; margin:0; background:#f5f8fb; color:#112;}
+  header{background:#1766a0;color:white;padding:14px 18px;display:flex;align-items:center;gap:12px}
+  header h1{margin:0;font-size:18px}
+  main{display:flex;gap:16px;padding:16px;flex-wrap:wrap}
+  .left{flex:1 1 680px;background:white;border-radius:10px;padding:14px;box-shadow:0 6px 18px rgba(0,0,0,0.06)}
+  .right{flex:0 0 420px;background:white;border-radius:10px;padding:14px;box-shadow:0 6px 18px rgba(0,0,0,0.06)}
+  .biome-buttons{display:flex;flex-wrap:wrap;gap:8px}
+  .btn{padding:8px 10px;border-radius:6px;border:none;background:#e9f2fb;color:#0b4773;cursor:pointer;font-weight:600}
+  .btn.active{background:#0b4773;color:white}
+  .section{margin-top:12px}
+  label{display:block;font-size:13px;margin-bottom:6px;color:#123}
+  .control-row{display:flex;gap:8px;align-items:center;margin-bottom:8px}
+  input[type=range]{flex:1}
+  .small{font-size:13px;color:#556}
+  canvas{background:white;border-radius:6px;padding:8px}
+  .mini-quiz, .mcq, .frqbox{margin-top:10px;padding:8px;border-radius:8px;border:1px solid #eef5fb;background:#fcfeff}
+  .mcq button.check{background:#1766a0;color:white;border:none;padding:6px 8px;border-radius:6px;cursor:pointer;margin-left:8px}
+  .mini-quiz button, .frqbox button{background:#0b7a4d;color:white;border:none;padding:6px 8px;border-radius:6px;cursor:pointer}
+  .status{margin-top:8px;font-weight:600;color:#064}
+  .error{color:#b30000}
+  .controls-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .run-controls{display:flex;gap:8px;margin-top:8px}
+  .run-controls .btn{background:#1766a0;color:white}
+  .essential-list{margin-top:6px}
+  .frqarea textarea{width:100%;min-height:80px;padding:8px;border-radius:6px;border:1px solid #e5eef8}
+  footer{padding:12px;text-align:center;color:#445}
+  @media(max-width:900px){main{flex-direction:column}.right{order:2}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Virtual Ecosystem Lab — Interactive Simulations (Charts & Sliders)</h1>
+  <div style="margin-left:auto;font-size:13px;color:#cfe8ff">Per-biome dynamics • MCQs & FRQs included</div>
+</header>
+
+<main>
+  <div class="left">
+    <div>
+      <strong>Select Biome</strong>
+      <div class="biome-buttons" id="biomeButtons"></div>
+    </div>
+
+    <div class="section" id="bioInfo">
+      <h3 id="bioTitle">Choose a biome</h3>
+      <div id="bioInfoText" class="small">Select a biome to load simulation, essential questions, MCQs and FRQs.</div>
+      <div style="margin-top:8px">
+        <strong>Essential Questions</strong>
+        <ol id="essentialList" class="essential-list"></ol>
+      </div>
+    </div>
+
+    <div class="section">
+      <h3>Simulation Controls & Chart</h3>
+      <div id="controlsArea"></div>
+      <div style="margin-top:8px" class="run-controls">
+        <button class="btn" id="runBtn">Run</button>
+        <button class="btn" id="pauseBtn">Pause</button>
+        <button class="btn" id="stepBtn">Advance 1 step</button>
+        <button class="btn" id="resetBtn">Reset</button>
+        <button class="btn" id="pulseBtn">Apply Pulse</button>
+      </div>
+      <div style="margin-top:10px">
+        <canvas id="simChart" width="700" height="320"></canvas>
+      </div>
+      <div class="small" id="simNote">Chart shows Producers → Primary Consumers → Secondary Consumers (abstract units)</div>
+    </div>
+  </div>
+
+  <div class="right">
+    <div>
+      <h3 id="panelTitle">Learning Panel</h3>
+      <div id="miniQuizzesArea"></div>
+
+      <div style="margin-top:12px">
+        <h4>MCQ Set (5)</h4>
+        <div id="mcqArea"></div>
+      </div>
+
+      <div style="margin-top:12px">
+        <h4>FRQs (2)</h4>
+        <div id="frqArea"></div>
+      </div>
+    </div>
+  </div>
+</main>
+
+<footer>
+  Save file locally and open in your browser. Chart.js is used from CDN. Use sliders and Run to test dynamics. Ask me to add CSV export or scenario presets.
+</footer>
+
+<!-- Chart.js CDN -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+
+<script>
+/* ---------------------------
+  BIOME DATA: info, controls, formulas, quizzes, mcqs, frqs
+----------------------------*/
+const BIOMES = {
+  rainforest: {
+    title: "Tropical Rainforest",
+    info:`Warm, high rainfall, extremely biodiverse. Nutrients cycle fast in biomass; soil often poor.`,
+    essential: [
+      "How does rapid decomposition influence nutrient availability to plants?",
+      "How does vertical canopy structure affect energy flow?",
+      "What are expected effects of removing top predators?"
+    ],
+    // controls: id,label,min,max,step,initial
+    controls: [
+      {id:"rainfall",label:"Rainfall (mm/month)",min:100,max:600,step:25,initial:300},
+      {id:"deforest",label:"Deforestation (% area)",min:0,max:90,step:5,initial:0},
+      {id:"nutPulse",label:"Nutrient pulse (arbitrary units)",min:0,max:200,step:10,initial:10}
+    ],
+    // simulation formula: function to compute producers, primary, secondary per step.
+    simulateStep(state){
+      // state: {t, producers[], primary, secondary, controls}
+      // producers growth ~ rainfall*(1-deforest factor) + nutrient pulse, declines slowly
+      const R = state.controls.rainfall/300; // normalized
+      const D = 1 - (state.controls.deforest/100);
+      const Ppulse = state.controls.nutPulse/50;
+      // simple dynamics
+      const prodGrowth = Math.max(0, (R * 6 * D) + Ppulse - state.producers*0.01);
+      state.producers += prodGrowth;
+      // primary consumers depend on producers
+      state.primary += Math.max(-1, state.producers*0.02 - state.primary*0.01);
+      // secondary depend on primary (10% conversion)
+      state.secondary += Math.max(-0.5, state.primary*0.005 - state.secondary*0.02);
+      // deforestation causes sudden biomass loss proportional to deforest%
+      if(state.controls.deforest > 0){
+        const loss = state.producers * (state.controls.deforest/5000);
+        state.producers = Math.max(5, state.producers - loss);
+      }
+      state.t += 1;
+    },
+    miniQuizzes: [
+      {q:"Primary producers in rainforest are mainly:", A:"Grasses", B:"Trees (canopy)", C:"Cacti", ans:"B"},
+      {q:"Rapid decomposition is due to:", A:"Cold soil", B:"Warm moist conditions", C:"No microbes", ans:"B"},
+      {q:"Top predator example:", A:"Jaguar", B:"Termite", C:"Sloth", ans:"A"}
+    ],
+    mcqs:[
+      {q:"Where are most nutrients stored in many rainforests?", o:["Soil","Biomass (living plants)","Atmosphere"], a:"Biomass (living plants)"},
+      {q:"Deforestation often leads to:", o:["Increased soil fertility","Nutrient leaching & erosion","No effect"], a:"Nutrient leaching & erosion"},
+      {q:"10% rule: if producers capture 10,000 J, tertiary consumers get ~", o:["100 J","10 J","1000 J"], a:"10 J"},
+      {q:"Which cycle is rapidly recycled in rainforests?", o:["Carbon","Phosphorus (rock-limited)","Both"], a:"Carbon"},
+      {q:"A large nutrient pulse (e.g., fertilization) most likely causes:", o:["Short-term productivity spike","Permanent productivity rise","No effect"], a:"Short-term productivity spike"}
+    ],
+    frqs:[
+      "Explain how large-scale deforestation alters energy flow and nutrient cycling in a tropical rainforest over 10 years.",
+      "Discuss how removal of top predators can cascade through trophic levels in the rainforest."
+    ]
+  },
+
+  temperateForest: {
+    title: "Temperate Forest",
+    info: "Seasonal forests; leaf fall drives seasonal nutrient returns; productivity varies by season.",
+    essential:[
+      "How do seasons change primary productivity?",
+      "How does leaf litter influence soil fertility?",
+      "How might warming winters shift species interactions?"
+    ],
+    controls:[
+      {id:"season",label:"Season (0=Winter 3=Summer)",min:0,max:3,step:1,initial:3},
+      {id:"temp",label:"Mean temp (°C)",min:-5,max:25,step:1,initial:12},
+      {id:"predAdd",label:"Add apex predators (#)",min:0,max:20,step:1,initial:2}
+    ],
+    simulateStep(state){
+      const season = state.controls.season;
+      const seasonFactor = (season/3); // 0..1
+      state.producers += Math.max(-2, seasonFactor*5 - state.producers*0.005);
+      state.primary += Math.max(-1, state.producers*0.015 - state.primary*0.01);
+      state.secondary += Math.max(-0.5, state.primary*0.004 - state.secondary*0.02 + state.controls.predAdd*0.01);
+      state.t += 1;
+    },
+    miniQuizzes:[
+      {q:"Highest productivity season:", A:"Winter", B:"Summer", C:"Autumn", ans:"B"},
+      {q:"Leaf litter mainly affects:", A:"Energy flow", B:"Nutrient cycling", C:"Solar input", ans:"B"},
+      {q:"Snowpack influences:", A:"Soil moisture", B:"No effect", C:"Decomposition increase", ans:"A"}
+    ],
+    mcqs:[
+      {q:"Dominant producers:", o:["Deciduous trees","Coniferous trees","Cacti"], a:"Deciduous trees"},
+      {q:"Leaf fall increases:", o:["NPP","Detritus input","Solar radiation"], a:"Detritus input"},
+      {q:"Important cycles here:", o:["Nitrogen & Carbon","Phosphorus only","Sulfur only"], a:"Nitrogen & Carbon"},
+      {q:"Longer growing season likely ->", o:["Increase NPP","Decrease NPP","No change"], a:"Increase NPP"},
+      {q:"Harvesting trees reduces:", o:["Above-ground biomass","Only soil", "Only water"], a:"Above-ground biomass"}
+    ],
+    frqs:[
+      "Describe how an unusually warm winter might affect nutrient cycling and consumer populations in a temperate forest.",
+      "Explain how logging (tree removal) affects energy flow and soil nutrient availability over 10 years."
+    ]
+  },
+
+  savanna: {
+    title: "Savanna",
+    info: "Grassy plains with seasonal rains, large herbivores, and strong predator-prey dynamics; fire/grazing shape vegetation.",
+    essential:[
+      "How do wet/dry seasons control productivity & migrations?",
+      "How do fire & grazing maintain grass dominance?",
+      "How does predator density shape herbivore behavior?"
+    ],
+    controls:[
+      {id:"rain",label:"Monthly rainfall (mm)",min:10,max:200,step:5,initial:80},
+      {id:"fire",label:"Recent burn intensity (0-100)",min:0,max:100,step:10,initial:0},
+      {id:"predCount",label:"Predator count",min:0,max:20,step:1,initial:4}
+    ],
+    simulateStep(state){
+      const rainFactor = state.controls.rain/100;
+      const fireLoss = state.controls.fire/100;
+      state.producers += Math.max(-10, rainFactor*12 - fireLoss*20 - state.producers*0.01);
+      state.primary += Math.max(-3, state.producers*0.018 - state.controls.predCount*0.08);
+      state.secondary += Math.max(-1, state.primary*0.01 - 0.02*state.secondary);
+      state.t +=1;
+    },
+    miniQuizzes:[
+      {q:"Dominant producers:", A:"Trees", B:"Grasses", C:"Algae", ans:"B"},
+      {q:"Fire tends to:", A:"Promote grass regrowth", B:"Eliminate grasses forever", C:"Increase trees", ans:"A"},
+      {q:"Migration drivers:", A:"Temperature", B:"Rainfall & forage", C:"Random", ans:"B"}
+    ],
+    mcqs:[
+      {q:"Herbivores often have:", o:["High mobility","Low mobility","No mobility"], a:"High mobility"},
+      {q:"Top predator example:", o:["Lion","Eagle","Shark"], a:"Lion"},
+      {q:"Primary production tied to:", o:["Rainfall seasonality","Soil salt","Glacier melt"], a:"Rainfall seasonality"},
+      {q:"Grazing affects:", o:["Plant composition","Only predators","Soil pH"], a:"Plant composition"},
+      {q:"Frequent burns ->", o:["Increase woody plants","Maintain grasses","Stop grasses"], a:"Maintain grasses"}
+    ],
+    frqs:[
+      "Describe how a multi-year drought alters energy flow, predator-prey dynamics, and nutrient availability in a savanna.",
+      "Explain how fencing migration routes affects savanna energetics and biodiversity."
+    ]
+  },
+
+  desert: {
+    title: "Desert",
+    info: "Low precipitation; water-limited productivity; specialized plants/animals; decomposition and nutrient cycling are slow and episodic.",
+    essential:[
+      "Why is water the primary limiting resource in deserts?",
+      "How do organisms maximize energy/nutrient efficiency?",
+      "What happens after a rare heavy rain event?"
+    ],
+    controls:[
+      {id:"rainPulse",label:"Recent rain (mm)",min:0,max:50,step:1,initial:2},
+      {id:"temp",label:"Day temperature (°C)",min:20,max:50,step:1,initial:35},
+      {id:"herbivores",label:"Herbivore count",min:0,max:50,step:1,initial:5}
+    ],
+    simulateStep(state){
+      const rp = state.controls.rainPulse;
+      state.producers += Math.max(-2, rp*1.5 - (state.controls.temp-30)*0.1 - state.producers*0.01);
+      state.primary += Math.max(-1, state.producers*0.02 - 0.02*state.primary);
+      state.secondary += Math.max(-0.5, state.primary*0.01 - 0.03*state.secondary);
+      state.t +=1;
+    },
+    miniQuizzes:[
+      {q:"Main limiting factor:", A:"Water", B:"Light", C:"Soil", ans:"A"},
+      {q:"After rain event:", A:"Spike then decline", B:"Constant", C:"No change", ans:"A"},
+      {q:"Desert producers are:", A:"Succulents", B:"Tall trees", C:"Algae", ans:"A"}
+    ],
+    mcqs:[
+      {q:"Desert plants often:", o:["Store water","Store sand","Store sunlight"], a:"Store water"},
+      {q:"Soil nutrients tend to be:", o:["Low & patchy","Always high","Uniform"], a:"Low & patchy"},
+      {q:"Rare heavy rain ->", o:["Short-lived bloom","Permanent forest","No effect"], a:"Short-lived bloom"},
+      {q:"Nocturnal behavior reduces:", o:["Water loss","Food intake","Reproduction"], a:"Water loss"},
+      {q:"Predator example:", o:["Hawk","Dolphin","Polar bear"], a:"Hawk"}
+    ],
+    frqs:[
+      "Explain how an uncommon large rainfall event changes the desert food web for months.",
+      "Discuss adaptations desert herbivores have to survive drought and how this shapes energy flow."
+    ]
+  },
+
+  grassland: {
+    title: "Temperate Grassland",
+    info: "Dominated by grasses; productivity tied to rainfall and grazing; fire historically shaped the system.",
+    essential:[
+      "How do grazing and fire maintain grasslands?",
+      "What controls annual productivity?",
+      "How do grasslands store carbon relative to forests?"
+    ],
+    controls:[
+      {id:"rain",label:"Monthly rainfall (mm)",min:10,max:200,step:5,initial:80},
+      {id:"grazing",label:"Grazing intensity (0-10)",min:0,max:10,step:1,initial:3},
+      {id:"fert",label:"Fertilizer pulse (kg)",min:0,max:100,step:5,initial:0}
+    ],
+    simulateStep(state){
+      const rf = state.controls.rain/100;
+      state.producers += Math.max(-10, rf*12 - state.controls.grazing*2 + state.controls.fert*0.1 - state.producers*0.01);
+      state.primary += Math.max(-5, state.producers*0.02 - state.primary*0.02);
+      state.secondary += Math.max(-1, state.primary*0.01 - state.secondary*0.02);
+      state.t +=1;
+    },
+    miniQuizzes:[
+      {q:"Dominant producers:", A:"Grasses", B:"Trees", C:"Shrubs", ans:"A"},
+      {q:"Grazing can:", A:"Increase diversity", B:"Always reduce diversity", C:"No effect", ans:"A"},
+      {q:"Fire role:", A:"Rare", B:"Maintain grasses", C:"Create deserts", ans:"B"}
+    ],
+    mcqs:[
+      {q:"Soil carbon is:", o:["High in topsoil","Low","Only in rocks"], a:"High in topsoil"},
+      {q:"Productivity sensitive to:", o:["Rainfall","Latitude only","Predator size"], a:"Rainfall"},
+      {q:"Bison are:", o:["Keystone grazers","Primary producers","Decomposers"], a:"Keystone grazers"},
+      {q:"Overgrazing leads to:", o:["Degradation & erosion","Increased trees","More water"], a:"Degradation & erosion"},
+      {q:"Restoration often uses:", o:["Controlled burns","Stop all fire","Clear grasses"], a:"Controlled burns"}
+    ],
+    frqs:[
+      "Explain how fertilizer runoff into a grassland watershed could affect local productivity and downstream systems.",
+      "Describe how converting grassland to cropland changes energy flow and nutrient cycling."
+    ]
+  },
+
+  tundra: {
+    title: "Tundra",
+    info: "Cold, short season, permafrost limits decomposition; thaw releases nutrients & greenhouse gases.",
+    essential:[
+      "How does permafrost limit decomposition?",
+      "What happens when permafrost thaws?",
+      "How do short seasons shape trophic links?"
+    ],
+    controls:[
+      {id:"thaw",label:"Permafrost thaw (% area)",min:0,max:100,step:5,initial:0},
+      {id:"temp",label:"Mean temp (°C)",min:-15,max:5,step:1,initial:-5},
+      {id:"herb",label:"Herbivore count (approx)",min:0,max:50,step:1,initial:8}
+    ],
+    simulateStep(state){
+      const thawBoost = state.controls.thaw/100;
+      state.producers += Math.max(-2, thawBoost*8 - Math.abs(state.controls.temp)*0.1);
+      state.primary += Math.max(-2, state.producers*0.015 - state.primary*0.02);
+      state.secondary += Math.max(-0.5, state.primary*0.008 - state.secondary*0.02);
+      state.t +=1;
+    },
+    miniQuizzes:[
+      {q:"Permafrost causes:", A:"Slower decomposition", B:"Faster decomposition", C:"No effect", ans:"A"},
+      {q:"Tundra producers:", A:"Lichens & mosses", B:"Oak trees", C:"Cacti", ans:"A"},
+      {q:"Thawing releases:", A:"Nutrients & CO2", B:"Only oxygen", C:"No gases", ans:"A"}
+    ],
+    mcqs:[
+      {q:"Decomposition rate:", o:["Very slow","Very fast","Moderate"], a:"Very slow"},
+      {q:"Primary producers:", o:["Lichens & mosses","Oak trees","Grasses only"], a:"Lichens & mosses"},
+      {q:"Concern with thaw:", o:["Greenhouse gases release","Increased snowfall","No change"], a:"Greenhouse gases release"},
+      {q:"Short season =>", o:["Low NPP","High NPP","Constant"], a:"Low NPP"},
+      {q:"Caribou feed on:", o:["Lichens","Large fish","Cacti"], a:"Lichens"}
+    ],
+    frqs:[
+      "Describe ecological consequences of 20% increased permafrost thaw for tundra nutrient cycles.",
+      "Explain how reduced snow cover might alter tundra communities."
+    ]
+  },
+
+  marine: {
+    title: "Marine (Coastal / Open Ocean)",
+    info: "Phytoplankton-driven systems; upwelling and nutrients control blooms that propagate energy up to fish & predators.",
+    essential:[
+      "How do phytoplankton blooms affect higher trophic levels and oxygen levels?",
+      "What controls coastal productivity vs open ocean?",
+      "How does upwelling influence fisheries?"
+    ],
+    controls:[
+      {id:"nutrients",label:"Nutrient input (relative units)",min:0,max:30,step:1,initial:8},
+      {id:"light",label:"Surface light (%)",min:10,max:100,step:5,initial:60},
+      {id:"fishing",label:"Fishing pressure (0-10)",min:0,max:10,step:1,initial:2}
+    ],
+    simulateStep(state){
+      const nut = state.controls.nutrients;
+      const light = state.controls.light/100;
+      state.producers += Math.max(-50, nut*6*light - state.producers*0.005 - state.controls.fishing*8);
+      state.primary += Math.max(-20, state.producers*0.02 - state.primary*0.01 - state.controls.fishing*2);
+      state.secondary += Math.max(-5, state.primary*0.01 - state.secondary*0.01 - state.controls.fishing*1.5);
+      state.t +=1;
+    },
+    miniQuizzes:[
+      {q:"Primary producers:", A:"Phytoplankton", B:"Mangroves", C:"Cacti", ans:"A"},
+      {q:"Upwelling brings:", A:"Nutrients to surface", B:"Heat to deep", C:"No nutrients", ans:"A"},
+      {q:"Blooms can cause:", A:"Hypoxia", B:"Increased oxygen", C:"No effect", ans:"A"}
+    ],
+    mcqs:[
+      {q:"Primary consumer of phytoplankton:", o:["Zooplankton","Sharks","Decomposers"], a:"Zooplankton"},
+      {q:"Eutrophication can lead to:", o:["Dead zones","More coral reefs","No effect"], a:"Dead zones"},
+      {q:"Large fish depend on:", o:["Plankton abundance","Rock nutrients","Soil pH"], a:"Plankton abundance"},
+      {q:"Apex predator example:", o:["Shark","Rabbit","Wolf"], a:"Shark"},
+      {q:"Fishing pressure reduces:", o:["Top predator biomass","Phytoplankton","Sunlight"], a:"Top predator biomass"}
+    ],
+    frqs:[
+      "Discuss how increased nutrient runoff alters coastal food webs and oxygen levels.",
+      "Explain consequences of a collapse in small fish populations for fisheries and predators."
+    ]
+  },
+
+  freshwater: {
+    title: "Freshwater (Lakes & Rivers)",
+    info: "Algae & aquatic plants supply energy; flow regimes, oxygen, and nutrient inputs shape communities.",
+    essential:[
+      "How does flow affect nutrient retention & productivity?",
+      "How do algal blooms alter oxygen and consumers?",
+      "What are downstream implications of nutrient pulses?"
+    ],
+    controls:[
+      {id:"flow",label:"Flow (relative units)",min:0.1,max:10,step:0.1,initial:1.0},
+      {id:"nutPulse",label:"Nutrient pulse (mg/L)",min:0,max:10,step:0.5,initial:1},
+      {id:"oxygen",label:"Dissolved O₂ (mg/L)",min:2,max:12,step:0.5,initial:8}
+    ],
+    simulateStep(state){
+      const nut = state.controls.nutPulse;
+      const flow = state.controls.flow;
+      state.producers += Math.max(-20, nut*8 - flow*1.5 - state.producers*0.01);
+      state.primary += Math.max(-10, state.producers*0.02 - state.primary*0.01);
+      // oxygen low -> reduce fish (secondary)
+      if(state.controls.oxygen < 4) state.secondary -= 1.5;
+      state.secondary = Math.max(0, state.secondary + state.primary*0.01 - 0.01*state.secondary);
+      state.t +=1;
+    },
+    miniQuizzes:[
+      {q:"Primary producers here:", A:"Algae & macrophytes", B:"Cacti", C:"Conifers", ans:"A"},
+      {q:"Low oxygen leads to:", A:"Fish kills", B:"More fish", C:"No change", ans:"A"},
+      {q:"Flow affects:", A:"Nutrient clearing", B:"Only temperature", C:"Solar output", ans:"A"}
+    ],
+    mcqs:[
+      {q:"Eutrophication causes:", o:["Algal blooms & hypoxia","Increased oxygen","No effect"], a:"Algal blooms & hypoxia"},
+      {q:"Primary consumer in lakes:", o:["Zooplankton","Jaguars","Bison"], a:"Zooplankton"},
+      {q:"High flow ->", o:["Lower residence time","More residence time","No change"], a:"Lower residence time"},
+      {q:"Wetland upstream ->", o:["Filter nutrients","Increase nutrients","No effect"], a:"Filter nutrients"},
+      {q:"Indicator of poor water quality:", o:["Low DO","Clear water","High fish diversity"], a:"Low DO"}
+    ],
+    frqs:[
+      "Explain how dam construction (reduced flow) affects nutrient cycling and productivity upstream and downstream.",
+      "Describe expected ecological responses to a sudden nutrient pulse entering a lake."
+    ]
+  },
+
+  wetland: {
+    title: "Wetlands & Marshes",
+    info: "Standing water, high productivity; wetlands act as nutrient sinks and carbon stores supporting rich food webs.",
+    essential:[
+      "How do wetlands filter and retain nutrients?",
+      "What role do wetlands have in carbon storage?",
+      "How do water level fluctuations change species composition?"
+    ],
+    controls:[
+      {id:"waterLevel",label:"Water level (cm)",min:0,max:100,step:5,initial:40},
+      {id:"nut",label:"Nutrient input (mg/L)",min:0,max:15,step:1,initial:3},
+      {id:"disturb",label:"Disturbance (%)",min:0,max:80,step:5,initial:0}
+    ],
+    simulateStep(state){
+      const wl = state.controls.waterLevel;
+      const nut = state.controls.nut;
+      state.producers += Math.max(-20, (wl/50)*6 + nut*2 - state.controls.disturb*0.2 - state.producers*0.01);
+      state.primary += Math.max(-10, state.producers*0.02 - state.primary*0.01);
+      state.secondary += Math.max(-3, state.primary*0.01 - state.secondary*0.02);
+      state.t +=1;
+    },
+    miniQuizzes:[
+      {q:"Wetlands often:", A:"Filter nutrients", B:"Increase runoff", C:"Store no carbon", ans:"A"},
+      {q:"Standing water fosters:", A:"High decomposition", B:"No life", C:"Only trees", ans:"A"},
+      {q:"Wetlands help:", A:"Water purification", B:"Desertification", C:"Glacial ice", ans:"A"}
+    ],
+    mcqs:[
+      {q:"Wetlands store carbon in:", o:["Soils & peat","Trees","Rocks"], a:"Soils & peat"},
+      {q:"Function: nutrient retention ->", o:["Reduce downstream load","Increase load","No change"], a:"Reduce downstream load"},
+      {q:"Hydrology shapes:", o:["Plant communities","Only mammals","Soil minerals"], a:"Plant communities"},
+      {q:"Wetlands help mitigate:", o:["Flooding","Earthquakes","Sunspots"], a:"Flooding"},
+      {q:"Degradation leads to:", o:["Loss of services","More services","No change"], a:"Loss of services"}
+    ],
+    frqs:[
+      "Describe how converting wetlands to agriculture would alter nutrient cycling and downstream water quality.",
+      "Explain the role of wetlands in buffering nutrient pulses and supporting biodiversity."
+    ]
+  }
+};
+
+/* -----------------------
+  Chart + simulation engine
+------------------------*/
+let currentBiome = null;
+let simTimer = null;
+let simRunning = false;
+let simState = null; // {t, producers, primary, secondary, controlsSnapshot}
+let chart = null;
+let chartDataWindow = 50; // number of time points to show
+
+/* helper to init UI */
+function initUI(){
+  const container = document.getElementById('biomeButtons');
+  container.innerHTML = "";
+  Object.keys(BIOMES).forEach(key=>{
+    const btn = document.createElement('button');
+    btn.className = 'btn';
+    btn.textContent = BIOMES[key].title;
+    btn.onclick = ()=> loadBiome(key);
+    btn.dataset.key = key;
+    container.appendChild(btn);
+  });
+
+  document.getElementById('runBtn').onclick = ()=> startSim();
+  document.getElementById('pauseBtn').onclick = ()=> pauseSim();
+  document.getElementById('stepBtn').onclick = ()=> stepSim();
+  document.getElementById('resetBtn').onclick = ()=> { if(currentBiome) loadBiome(currentBiome); };
+  document.getElementById('pulseBtn').onclick = ()=> applyPulse();
+}
+
+/* load biome: build controls, chart, quizzes, FRQs */
+function loadBiome(key){
+  currentBiome = key;
+  // highlight button
+  document.querySelectorAll('.biome-buttons .btn').forEach(b=>b.classList.toggle('active', b.dataset.key===key));
+  const data = BIOMES[key];
+  document.getElementById('bioTitle').textContent = data.title;
+  document.getElementById('bioInfoText').innerHTML = `<p class="small">${data.info}</p>`;
+  // essential
+  const el = document.getElementById('essentialList'); el.innerHTML = "";
+  data.essential.forEach(q=> { const li=document.createElement('li'); li.textContent=q; el.appendChild(li); });
+
+  // build controls
+  buildControls(data.controls);
+
+  // init state
+  simState = { t:0, producers: Math.max(10,100), primary: Math.max(5,20), secondary: Math.max(2,5), controls:{} };
+  data.controls.forEach(c=> simState.controls[c.id] = c.initial);
+
+  // build chart
+  buildChart();
+
+  // build learning content
+  buildMiniQuizzes(data);
+  buildMCQs(data);
+  buildFRQs(data);
+
+  // reset tick
+  simRunning=false; clearInterval(simTimer);
+  updateStatus();
+}
+
+/* build sliders */
+function buildControls(controls){
+  const area = document.getElementById('controlsArea');
+  area.innerHTML = "";
+  const grid = document.createElement('div');
+  grid.className = 'controls-grid';
+  controls.forEach(c=>{
+    const block = document.createElement('div');
+    const label = document.createElement('label'); label.textContent = c.label;
+    const input = document.createElement('input'); input.type='range';
+    input.min=c.min; input.max=c.max; input.step=c.step; input.value=c.initial; input.id = 'ctrl_'+c.id;
+    const valspan = document.createElement('div'); valspan.className='small'; valspan.style.marginTop='6px'; valspan.textContent = input.value;
+    input.oninput = ()=>{ valspan.textContent = input.value; simState.controls[c.id] = parseFloat(input.value); updateStatus(); };
+    block.appendChild(label); block.appendChild(input); block.appendChild(valspan);
+    grid.appendChild(block);
+    // store initial in simState
+  });
+  area.appendChild(grid);
+}
+
+/* build Chart.js */
+function buildChart(){
+  const ctx = document.getElementById('simChart').getContext('2d');
+  // if exists destroy
+  if(chart) chart.destroy();
+  // create initial data arrays
+  const labels = Array.from({length:chartDataWindow},(_,i)=> i - chartDataWindow + 1);
+  const prodSeries = Array(chartDataWindow).fill(simState.producers);
+  const primSeries = Array(chartDataWindow).fill(simState.primary);
+  const secSeries = Array(chartDataWindow).fill(simState.secondary);
+
+  chart = new Chart(ctx, {
+    type:'line',
+    data:{
+      labels,
+      datasets:[
+        {label:'Producers', data:prodSeries, borderColor:'#2e8b57', backgroundColor:'rgba(46,139,87,0.12)', tension:0.2},
+        {label:'Primary consumers', data:primSeries, borderColor:'#f4a261', backgroundColor:'rgba(244,162,97,0.12)', tension:0.2},
+        {label:'Secondary consumers', data:secSeries, borderColor:'#e76f51', backgroundColor:'rgba(231,111,81,0.12)', tension:0.2}
+      ]
+    },
+    options:{
+      responsive:true,
+      maintainAspectRatio:false,
+      scales:{ x:{title:{display:true,text:'Time (steps)'}}, y:{title:{display:true,text:'Abundance / Energy (abstract)'}} },
+      plugins:{ legend:{ position:'top' } }
+    }
+  });
+}
+
+/* run/pause/step/pulse */
+function startSim(){
+  if(!currentBiome) return alert('Choose a biome first');
+  if(simRunning) return;
+  simRunning = true;
+  simTimer = setInterval(()=> { stepSim(); }, 800);
+  updateStatus();
+}
+function pauseSim(){ simRunning=false; clearInterval(simTimer); updateStatus(); }
+function stepSim(){
+  if(!currentBiome) return;
+  // apply step using biome formula
+  const data = BIOMES[currentBiome];
+  // copy current control slider values into simState.controls
+  (data.controls||[]).forEach(c => {
+    const el = document.getElementById('ctrl_'+c.id);
+    if(el) simState.controls[c.id] = parseFloat(el.value);
+  });
+  // call simulateStep
+  data.simulateStep(simState);
+  // push to chart
+  pushChart(simState);
+  updateStatus();
+}
+function applyPulse(){
+  if(!currentBiome) return;
+  // a context-specific pulse: e.g., fertilizer pulse, rain pulse, nutrient spike
+  const data = BIOMES[currentBiome];
+  // heuristics: if 'nut' or 'nutrients' exist, increase temporarily
+  const controls = simState.controls;
+  if('nutPulse' in controls) controls.nutPulse = Math.min(controls.nutPulse + 50, 500);
+  if('nutrients' in controls) controls.nutrients = Math.min(controls.nutrients + 10, 100);
+  if('rainPulse' in controls) controls.rainPulse = Math.min(controls.rainPulse + 20, 200);
+  // perform 3 rapid steps to show effect
+  for(let i=0;i<3;i++) { BIOMES[currentBiome].simulateStep(simState); pushChart(simState); }
+  updateStatus();
+}
+
+/* push data to chart (sliding window) */
+function pushChart(state){
+  if(!chart) return;
+  const ds = chart.data.datasets;
+  ds[0].data.push(state.producers); ds[1].data.push(state.primary); ds[2].data.push(state.secondary);
+  chart.data.labels.push(state.t);
+  // trim
+  while(ds[0].data.length > chartDataWindow){ ds.forEach(d=>d.data.shift()); chart.data.labels.shift(); }
+  chart.update();
+}
+
+/* status update */
+function updateStatus(){
+  const title = currentBiome ? BIOMES[currentBiome].title : '—';
+  document.getElementById('panelTitle').textContent = title + " — Learning Panel";
+  // tiny status info in simNote
+  document.getElementById('simNote').textContent = `Time: ${simState?simState.t:0} • Producers: ${simState?Math.round(simState.producers):'—'} • Primary: ${simState?Math.round(simState.primary):'—'} • Secondary: ${simState?Math.round(simState.secondary):'—'}`;
+}
+
+/* build quizzes & MCQs & FRQs */
+function buildMiniQuizzes(data){
+  const area = document.getElementById('miniQuizzesArea'); area.innerHTML = "<h4>Mini quizzes</h4>";
+  data.miniQuizzes.forEach((mq,i)=>{
+    const box = document.createElement('div'); box.className='mini-quiz';
+    const q = document.createElement('div'); q.innerHTML = `<strong>Q${i+1}.</strong> ${mq.q}`;
+    box.appendChild(q);
+    const buttons = document.createElement('div'); buttons.style.marginTop='8px';
+    ['A','B','C'].forEach(opt=>{
+      const b = document.createElement('button'); b.className='btn'; b.textContent = opt + ': ' + mq[opt];
+      b.onclick = ()=> { const out = document.createElement('div'); out.className = 'status'; out.textContent = (opt===mq.ans) ? 'Correct ✅' : 'Incorrect — review the material.'; box.appendChild(out); setTimeout(()=>out.remove(),3500); };
+      buttons.appendChild(b);
+    });
+    box.appendChild(buttons);
+    area.appendChild(box);
+  });
+}
+
+function buildMCQs(data){
+  const area = document.getElementById('mcqArea'); area.innerHTML = "";
+  data.mcqs.forEach((m,mi)=>{
+    const box = document.createElement('div'); box.className='mcq';
+    const q = document.createElement('div'); q.innerHTML = `<strong>${mi+1}.</strong> ${m.q}`;
+    box.appendChild(q);
+    const opts = document.createElement('div'); opts.style.marginTop='8px';
+    m.o.forEach(opt=>{
+      const label = document.createElement('label'); label.style.display='block';
+      const r = document.createElement('input'); r.type='radio'; r.name='mcq_'+mi; r.value=opt;
+      label.appendChild(r); label.appendChild(document.createTextNode(' ' + opt));
+      opts.appendChild(label);
+    });
+    box.appendChild(opts);
+    const check = document.createElement('button'); check.className='mcq-check btn check'; check.textContent='Check';
+    check.onclick = ()=> {
+      const chosen = document.querySelector(`input[name='mcq_${mi}']:checked`);
+      const res = document.createElement('div');
+      res.style.marginTop='6px';
+      if(!chosen){ res.textContent = 'Select an option first.'; res.className='error'; box.appendChild(res); setTimeout(()=>res.remove(),3000); return; }
+      if(chosen.value === m.a){ res.textContent = 'Correct ✅'; res.className='status'; }
+      else { res.textContent = `Incorrect — correct: ${m.a}`; res.className='error'; }
+      box.appendChild(res); setTimeout(()=>res.remove(),3500);
+    };
+    box.appendChild(check);
+    area.appendChild(box);
+  });
+}
+
+function buildFRQs(data){
+  const area = document.getElementById('frqArea'); area.innerHTML = "";
+  data.frqs.forEach((f,fi)=>{
+    const box = document.createElement('div'); box.className='frqbox';
+    const q = document.createElement('div'); q.innerHTML = `<strong>FRQ ${fi+1}:</strong> ${f}`;
+    const ta = document.createElement('textarea'); ta.id = 'frq_'+fi; ta.className='frqarea';
+    const btn = document.createElement('button'); btn.textContent = 'Submit FRQ'; btn.className='btn';
+    btn.onclick = ()=> {
+      const v = ta.value.trim();
+      const out = document.createElement('div');
+      out.style.marginTop='6px';
+      if(!v) { out.textContent='Write a response before submitting.'; out.className='error'; box.appendChild(out); setTimeout(()=>out.remove(),3000); return; }
+      out.textContent = 'Submitted — feedback: include cause-effect links, mechanisms, and predicted timescales.'; out.className='status';
+      box.appendChild(out); setTimeout(()=>out.remove(),5000);
+    };
+    box.appendChild(q); box.appendChild(ta); box.appendChild(btn);
+    area.appendChild(box);
+  });
+}
+
+/* initial setup */
+initUI();
+// auto-load a default biome
+loadBiome('rainforest');
+
+/* expose for debugging */
+window.BIOMES=BIOMES; window.simState= ()=> simState;
+</script>
+
+</body>
+</html>
